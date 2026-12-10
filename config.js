@@ -19,7 +19,7 @@ export const TABLES = {
       { name: 'anios_experiencia', label: 'Años de experiencia', type: 'number' },
       { name: 'fecha_nacimiento', label: 'Fecha de nacimiento', type: 'date' },
       { name: 'genero', label: 'Género', type: 'select', options: ['femenino', 'masculino', 'otro'] },
-      { name: 'posicion', label: 'Posición', type: 'text' },
+      { name: 'posicion', label: 'Posición (vóley)', type: 'select', options: ['colocador', 'opuesto', 'central', 'receptor', 'líbero'] },
       { name: 'altura', label: 'Altura (m)', type: 'number', step: '0.01' },
       { name: 'peso', label: 'Peso (kg)', type: 'number', step: '0.1' },
     ],

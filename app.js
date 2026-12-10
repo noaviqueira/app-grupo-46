@@ -86,7 +86,7 @@ async function renderInicio() {
       </div><span class="chev">›</span></a>`;
   }).join('');
   main.innerHTML = `
-    <h1>Recuperación de lesiones</h1>
+    <h1>Recuperación de lesiones · Voleibol</h1>
     <div class="stats">
       ${stat(dep.length, 'Deportistas', 'deportista')}${stat(les.length, 'Lesiones', 'lesion')}
       ${stat(planes.length, 'Planes', 'plan')}${stat(ses.length, 'Sesiones', 'sesion')}

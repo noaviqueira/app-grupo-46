@@ -1,6 +1,6 @@
 # app-grupo-46 · Recupera+
 
-App web para seguir la **recuperación de lesiones de deportistas**, construida a partir de nuestro modelo entidad-relación.
+App web para seguir la **recuperación de lesiones de jugadores de voleibol**, construida a partir de nuestro modelo entidad-relación.
 
 ## Cómo funciona
 
