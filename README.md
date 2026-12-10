@@ -32,3 +32,11 @@ App web para seguir la **recuperación de lesiones de jugadores de voleibol**, c
 ## Abrirla
 
 Abre `index.html` con un servidor local (por ejemplo, la extensión Live Server de VS Code o `npx serve`), o actívala en GitHub Pages: Settings → Pages → rama `main`.
+
+## Acciones rápidas (en la ficha del jugador)
+
+- Marcar una sesión como **hecha** indicando el esfuerzo (RPE) y el dolor con un deslizador.
+- Marcar **objetivos cumplidos** con un clic.
+- **Pasar de fase** con un botón (la siguiente fase queda "en curso").
+- Añadir lesión, plan, fase, sesión, ejercicio, test o prueba con los datos ya rellenados.
+- Gráfica de **dolor y esfuerzo** a lo largo de las sesiones.

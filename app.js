@@ -4,10 +4,24 @@ import { SUPABASE_URL, SUPABASE_KEY, TABLES } from './config.js';
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (s, el = document) => el.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
 const main = $('#main');
 const nav = $('#nav');
-const refCache = {};
+
+// Colores por posición de vóley
+const POS = {
+  colocador: { c: '#7b5cd6', i: '🎯' }, opuesto: { c: '#d6545c', i: '💥' },
+  central: { c: '#2f7fd1', i: '🧱' }, receptor: { c: '#1f9a6f', i: '🙌' }, 'líbero': { c: '#e08a1e', i: '🛡️' },
+};
+const posColor = p => POS[p]?.c ?? '#6b7c80';
+const posBadge = p => p ? `<span class="pos" style="--c:${posColor(p)}">${POS[p]?.i ?? ''} ${esc(p)}</span>` : '';
+const avatar = (d, big = '') => `<div class="avatar ${big}" style="--c:${posColor(d.posicion)}">${esc((d.nombre?.[0] ?? '') + (d.apellidos?.[0] ?? ''))}</div>`;
+const pill = e => `<span class="pill ${esc((e ?? '').replace(' ', '-'))}">${esc(e ?? '—')}</span>`;
+const hoy = () => new Date().toISOString().slice(0, 10);
+const dias = f => f ? Math.ceil((new Date(f) - new Date(hoy())) / 86400000) : null;
+const fecha = f => f ? new Date(f + 'T00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }) : '—';
+const edad = f => f ? Math.floor((Date.now() - new Date(f)) / 31557600000) : null;
+const one = x => Array.isArray(x) ? x[0] : x;
+const nuevo = w => ['lesión', 'sesión', 'fase', 'prueba'].includes(w) ? 'Nueva' : 'Nuevo';
 
 // ---------- utilidades ----------
 function toast(msg, error = false) {
@@ -18,45 +32,67 @@ function toast(msg, error = false) {
   toast.timer = setTimeout(() => (t.className = 'toast'), 3000);
 }
 
-async function load(table, order) {
-  const pk = TABLES[table]?.pk ?? [];
+async function load(table) {
   let q = db.from(table).select('*');
-  for (const c of (order ? [order] : pk)) q = q.order(c);
+  for (const c of TABLES[table]?.pk ?? []) q = q.order(c);
   const { data, error } = await q;
   if (error) throw error;
   return data;
 }
 
-async function refRows(table) {
-  if (!refCache[table]) refCache[table] = await load(table);
-  return refCache[table];
+async function getRefs(name) {
+  const tabs = [...new Set(TABLES[name].fields.filter(f => f.type === 'fk').map(f => f.ref.table))];
+  const rows = await Promise.all(tabs.map(load));
+  return Object.fromEntries(tabs.map((t, i) => [t, rows[i]]));
 }
 
 function fmt(field, value, refs) {
   if (value === null || value === undefined || value === '') return '<span class="muted">—</span>';
   if (field.type === 'bool') return value ? '✅' : '❌';
+  if (field.name === 'posicion') return posBadge(value);
   if (field.type === 'fk') {
     const row = refs[field.ref.table]?.find(r => String(r[field.ref.key]) === String(value));
     return esc(row ? field.ref.show(row) : value);
   }
-  if (field.type === 'url') return `<a href="${esc(value)}" target="_blank" rel="noopener">Ver</a>`;
+  if (field.type === 'select') return pill(value);
+  if (field.type === 'url') return `<a href="${esc(value)}" target="_blank" rel="noopener">▶ Ver</a>`;
   if (field.type === 'time') return esc(String(value).slice(0, 5));
   return esc(value);
 }
 
+async function save(table, data, match) {
+  const { error } = match ? await db.from(table).update(data).match(match) : await db.from(table).insert(data);
+  if (error) { toast(traducir(error), true); return false; }
+  return true;
+}
+
+function traducir(e) {
+  if (e.code === '23505') return 'Ya existe un registro con esa clave.';
+  if (e.code === '23503') return 'El registro relacionado no existe.';
+  if (e.code === '23514') return 'Algún valor está fuera del rango permitido.';
+  if (e.code === '23502') return 'Falta un campo obligatorio.';
+  return e.message;
+}
+
 // ---------- navegación ----------
+const MENU = [
+  ['Principal', [['inicio', '🏠', 'Inicio'], ['deportista', '🏐', 'Jugadores']]],
+  ['Recuperación', [['lesion', '🩹', 'Lesiones'], ['plan', '📋', 'Planes'], ['fase', '🪜', 'Fases'], ['objetivo', '🎯', 'Objetivos'], ['sesion', '📅', 'Sesiones'], ['test_funcional', '🧪', 'Tests funcionales']]],
+  ['Catálogos', [['ejercicio', '💪', 'Ejercicios'], ['prueba', '📏', 'Pruebas']]],
+  ['Relaciones N:M', [['sesion_ejercicio', '🔗', 'Sesión ↔ Ejercicio'], ['test_prueba', '🔗', 'Test ↔ Prueba']]],
+];
 function renderNav(active) {
-  const items = [['inicio', '🏠', 'Inicio'], ...Object.entries(TABLES).map(([k, t]) => [k, t.icon, t.title])];
-  nav.innerHTML = items.map(([k, i, t]) =>
-    `<a href="#${k}" class="${k === active ? 'active' : ''}"><span>${i}</span>${esc(t)}</a>`).join('');
+  nav.innerHTML = MENU.map(([g, items]) => `<p class="group">${g}</p>` + items.map(([k, i, t]) =>
+    `<a href="#${k}" class="${k === active ? 'active' : ''}"><span>${i}</span>${esc(t)}</a>`).join('')).join('');
 }
 
 async function route() {
   const [view, arg] = location.hash.slice(1).split('/');
   const v = view || 'inicio';
-  renderNav(v === 'ficha' ? 'inicio' : v);
+  renderNav(v === 'ficha' ? 'deportista' : v);
   document.body.classList.remove('menu-open');
-  main.innerHTML = '<p class="muted">Cargando…</p>';
+  if (!main.dataset.view || main.dataset.view !== location.hash) main.innerHTML = '<div class="loader"></div>';
+  main.dataset.view = location.hash;
   try {
     if (v === 'inicio') await renderInicio();
     else if (v === 'ficha') await renderFicha(decodeURIComponent(arg));
@@ -69,143 +105,297 @@ async function route() {
 
 // ---------- inicio ----------
 async function renderInicio() {
-  const [dep, les, planes, fases, ses, tests] = await Promise.all(
-    ['deportista', 'lesion', 'plan', 'fase', 'sesion', 'test_funcional'].map(t => load(t)));
-  const stat = (n, l, h) => `<a class="stat" href="#${h}"><b>${n}</b><span>${l}</span></a>`;
-  const rows = dep.map(d => {
-    const ls = les.filter(l => l.dni === d.dni);
-    const activa = ls.map(l => planes.find(p => p.numero_lesion === l.numero_lesion)).find(Boolean);
-    const fs = activa ? fases.filter(f => f.id_plan === activa.id_plan) : [];
+  const [{ data: dep }, { data: les }, { data: ses }, { data: tests }] = await Promise.all([
+    db.from('deportista').select('*').order('nombre'),
+    db.from('lesion').select('*, plan(*, fase(*))'),
+    db.from('sesion').select('*, fase(orden, plan(lesion(nombre_lesion, deportista(dni, nombre, apellidos, posicion))))').order('fecha'),
+    db.from('test_funcional').select('*, deportista(dni, nombre, apellidos)').order('fecha', { ascending: false }),
+  ]);
+  const jugadorDe = s => one(one(one(s.fase)?.plan)?.lesion)?.deportista;
+
+  // Estado de cada jugador
+  const info = dep.map(d => {
+    const planes = les.filter(l => l.dni === d.dni).map(l => ({ l, p: one(l.plan) })).filter(x => x.p);
+    const activo = planes.find(x => x.p.fase.some(f => f.estado !== 'superada')) ?? null;
+    const fs = activo ? [...activo.p.fase].sort((a, b) => a.orden - b.orden) : [];
+    const actual = fs.find(f => f.estado === 'en curso') ?? fs.find(f => f.estado === 'pendiente');
+    return { d, activo, fs, actual };
+  });
+  const enRecup = info.filter(x => x.activo).length;
+
+  const proximas = ses.filter(s => !s.realizada && (s.fecha ?? '9999') >= hoy()).slice(0, 5);
+  const alertas = [
+    ...ses.filter(s => s.realizada && s.dolor >= 6).map(s => ({ j: jugadorDe(s), t: `Dolor ${s.dolor}/10 en la sesión del ${fecha(s.fecha)}` })),
+    ...tests.filter(t => t.decision === 'retrocede').map(t => ({ j: t.deportista, t: `El test del ${fecha(t.fecha)} indica retroceder de fase` })),
+  ];
+
+  const stat = (n, l, i, h) => `<a class="stat" href="#${h}"><span class="si">${i}</span><b>${n}</b><span>${l}</span></a>`;
+  const card = ({ d, activo, fs, actual }) => {
     const sup = fs.filter(f => f.estado === 'superada').length;
-    const pct = fs.length ? Math.round((sup / fs.length) * 100) : 0;
-    return `<a class="athlete" href="#ficha/${encodeURIComponent(d.dni)}">
-      <div class="avatar">${esc(d.nombre[0])}</div>
-      <div class="grow"><b>${esc(d.nombre)} ${esc(d.apellidos)}</b>
-        <span class="muted">${esc(d.posicion ?? '')} · ${ls.length} lesión(es)</span>
-        ${activa ? `<div class="bar"><i style="width:${pct}%"></i></div><span class="muted small">Plan ${activa.id_plan}: ${sup}/${fs.length} fases superadas</span>` : '<span class="muted small">Sin plan activo</span>'}
-      </div><span class="chev">›</span></a>`;
-  }).join('');
+    const pct = fs.length ? Math.round(sup / fs.length * 100) : 100;
+    const quedan = activo ? dias(activo.p.fecha_vuelta_prevista) : null;
+    return `<a class="player" href="#ficha/${encodeURIComponent(d.dni)}" style="--c:${posColor(d.posicion)}">
+      <div class="player-top">${avatar(d)}<div><b>${esc(d.nombre)} ${esc(d.apellidos)}</b>${posBadge(d.posicion)}</div></div>
+      ${activo ? `
+        <p class="injury">🩹 ${esc(activo.l.nombre_lesion)} ${pill(activo.l.gravedad)}</p>
+        <div class="ring-row">${ring(pct)}
+          <div><span class="muted small">Fase actual</span><br><b>${actual ? `Fase ${actual.orden} de ${fs.length}` : '—'}</b>
+          <br><span class="muted small">${quedan === null ? '' : quedan >= 0 ? `Vuelta en ${quedan} días` : `Vuelta prevista superada`}</span></div></div>`
+        : '<p class="ok-msg">✅ Disponible, sin lesión activa</p>'}
+    </a>`;
+  };
+
   main.innerHTML = `
-    <h1>Recuperación de lesiones · Voleibol</h1>
+    <div class="hero"><div><h1>Hola 👋</h1><p>${enRecup} de ${dep.length} jugadores están en recuperación.</p></div>
+      <button class="btn primary" data-new="deportista">+ Nuevo jugador</button></div>
     <div class="stats">
-      ${stat(dep.length, 'Deportistas', 'deportista')}${stat(les.length, 'Lesiones', 'lesion')}
-      ${stat(planes.length, 'Planes', 'plan')}${stat(ses.length, 'Sesiones', 'sesion')}
-      ${stat(tests.length, 'Tests', 'test_funcional')}
+      ${stat(dep.length, 'Jugadores', '🏐', 'deportista')}${stat(enRecup, 'En recuperación', '🩹', 'lesion')}
+      ${stat(ses.filter(s => s.realizada).length, 'Sesiones hechas', '✅', 'sesion')}${stat(tests.length, 'Tests', '🧪', 'test_funcional')}
     </div>
-    <div class="head"><h2>Deportistas</h2><a class="btn" href="#deportista">Gestionar</a></div>
-    <div class="list">${rows || '<p class="muted">Todavía no hay deportistas.</p>'}</div>`;
+    <div class="cols">
+      <section class="panel"><h2>📅 Próximas sesiones</h2>
+        ${proximas.map(s => { const j = jugadorDe(s); return `<div class="row-item">
+          <div class="date"><b>${new Date((s.fecha ?? hoy()) + 'T00:00').getDate()}</b><span>${fecha(s.fecha).split(' ')[1] ?? ''}</span></div>
+          <div class="grow"><b>${esc(j?.nombre ?? '?')} ${esc(j?.apellidos ?? '')}</b><br><span class="muted small">${esc((s.hora ?? '').slice(0, 5))} · Fase ${esc(one(s.fase)?.orden)}</span></div>
+          <button class="btn small" data-done="${s.numero_sesion}">Hecha ✓</button></div>`; }).join('') || '<p class="muted">No hay sesiones pendientes.</p>'}
+      </section>
+      <section class="panel"><h2>⚠️ Avisos</h2>
+        ${alertas.map(a => `<a class="row-item alert" href="#ficha/${encodeURIComponent(a.j?.dni ?? '')}"><b>${esc(a.j?.nombre ?? '?')}</b><span class="small">${esc(a.t)}</span></a>`).join('') || '<p class="muted">Todo en orden 👍</p>'}
+      </section>
+    </div>
+    <h2>Plantilla</h2>
+    <div class="players">${info.map(card).join('') || '<p class="muted">Todavía no hay jugadores.</p>'}</div>`;
+
+  main.querySelectorAll('[data-done]').forEach(b => (b.onclick = () => abrirSesionHecha(b.dataset.done)));
+  main.querySelectorAll('[data-new]').forEach(b => (b.onclick = () => openForm(b.dataset.new)));
 }
 
-// ---------- ficha de un deportista ----------
-async function renderFicha(dni) {
-  const { data: d } = await db.from('deportista').select('*').eq('dni', dni).single();
-  if (!d) { main.innerHTML = '<p>Deportista no encontrado.</p>'; return; }
-  const { data: lesiones } = await db.from('lesion')
-    .select('*, plan(*, fase(*, objetivo(*), sesion(*, sesion_ejercicio(*, ejercicio(nombre)))))')
-    .eq('dni', dni).order('fecha_lesion', { ascending: false });
-  const { data: tests } = await db.from('test_funcional')
-    .select('*, fase(orden, id_plan), test_prueba(*, prueba(nombre, unidad))').eq('dni', dni).order('fecha');
+function ring(pct) {
+  const r = 22, c = 2 * Math.PI * r;
+  return `<svg class="ring" viewBox="0 0 56 56"><circle cx="28" cy="28" r="${r}" class="bg"/>
+    <circle cx="28" cy="28" r="${r}" class="fg" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct / 100)}"/>
+    <text x="28" y="32" text-anchor="middle">${pct}%</text></svg>`;
+}
 
-  const estado = e => `<span class="pill ${esc((e ?? '').replace(' ', '-'))}">${esc(e ?? '—')}</span>`;
-  const faseHtml = f => `
-    <details class="fase" ${f.estado === 'en curso' ? 'open' : ''}>
-      <summary><b>Fase ${f.orden}</b> · ${f.duracion_dias ?? '?'} días ${estado(f.estado)}</summary>
-      <p class="muted">Criterio de paso: ${esc(f.criterio_paso ?? '—')}</p>
-      <h4>🎯 Objetivos</h4>
-      <ul>${f.objetivo.map(o => `<li>${o.cumplido ? '✅' : '⬜'} ${esc(o.descripcion)} <span class="muted">(${esc(o.valor_alcanzado ?? '—')} / ${esc(o.valor_meta ?? '—')})</span></li>`).join('') || '<li class="muted">Sin objetivos</li>'}</ul>
-      <h4>📅 Sesiones</h4>
-      <ul>${f.sesion.sort((a, b) => (a.fecha ?? '').localeCompare(b.fecha ?? '')).map(s => `<li>${s.realizada ? '✅' : '⬜'} ${esc(s.fecha ?? '')} ${esc((s.hora ?? '').slice(0, 5))} · RPE ${esc(s.rpe ?? '—')} · dolor ${esc(s.dolor ?? '—')}
-        <div class="muted small">${s.sesion_ejercicio.map(se => `${esc(se.ejercicio?.nombre)} ${se.series ?? ''}×${se.repeticiones ?? '—'}`).join(' · ')}</div></li>`).join('') || '<li class="muted">Sin sesiones</li>'}</ul>
+// Gráfica de dolor y RPE por sesión
+function grafica(sesiones) {
+  const pts = sesiones.filter(s => s.realizada && (s.dolor !== null || s.rpe !== null))
+    .sort((a, b) => (a.fecha ?? '').localeCompare(b.fecha ?? ''));
+  if (pts.length < 2) return '<p class="muted small">La gráfica aparece cuando hay al menos 2 sesiones hechas con dolor o RPE.</p>';
+  const W = Math.max(320, Math.min(800, main.clientWidth - 80)), H = 200, L = 28, R = 12, T = 12, B = 28;
+  const x = i => L + i * (W - L - R) / (pts.length - 1);
+  const y = v => T + (10 - v) * (H - T - B) / 10;
+  const line = (k, cls) => {
+    const p = pts.map((s, i) => [i, s[k]]).filter(([, v]) => v !== null);
+    return `<polyline class="${cls}" points="${p.map(([i, v]) => `${x(i)},${y(v)}`).join(' ')}"/>` +
+      p.map(([i, v]) => `<circle class="${cls}" cx="${x(i)}" cy="${y(v)}" r="4"><title>${k}: ${v}</title></circle>`).join('');
+  };
+  return `<div class="chart"><div class="legend"><span class="l-dolor">● Dolor</span><span class="l-rpe">● RPE (esfuerzo)</span></div>
+    <svg viewBox="0 0 ${W} ${H}">
+      ${[0, 5, 10].map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="4" y="${y(v) + 4}">${v}</text>`).join('')}
+      ${pts.map((s, i) => `<text class="ax" x="${x(i)}" y="${H - 8}" text-anchor="middle">${fecha(s.fecha)}</text>`).join('')}
+      ${line('rpe', 'rpe')}${line('dolor', 'dolor')}
+    </svg></div>`;
+}
+
+// ---------- ficha de un jugador ----------
+async function renderFicha(dni) {
+  const { data: d } = await db.from('deportista').select('*').eq('dni', dni).maybeSingle();
+  if (!d) { main.innerHTML = '<p>Jugador no encontrado.</p>'; return; }
+  const [{ data: lesiones }, { data: tests }] = await Promise.all([
+    db.from('lesion').select('*, plan(*, fase(*, objetivo(*), sesion(*, sesion_ejercicio(*, ejercicio(nombre)))))')
+      .eq('dni', dni).order('fecha_lesion', { ascending: false }),
+    db.from('test_funcional').select('*, fase(orden, id_plan), test_prueba(*, prueba(nombre, unidad))')
+      .eq('dni', dni).order('fecha', { ascending: false }),
+  ]);
+
+  const stepper = fs => `<div class="stepper">${fs.map(f => `<div class="step ${esc((f.estado ?? '').replace(' ', '-'))}">
+      <span class="dot">${f.estado === 'superada' ? '✓' : f.orden}</span><span class="small">Fase ${f.orden}</span></div>`).join('<i class="link"></i>')}</div>`;
+
+  const faseHtml = (f, p, fs) => {
+    const sesiones = [...f.sesion].sort((a, b) => (a.fecha ?? '').localeCompare(b.fecha ?? ''));
+    const hechos = f.objetivo.filter(o => o.cumplido).length;
+    const siguiente = fs.find(x => x.orden > f.orden);
+    return `<details class="fase" ${f.estado === 'en curso' ? 'open' : ''}>
+      <summary><b>Fase ${f.orden}</b> · ${f.duracion_dias ?? '?'} días ${pill(f.estado)}
+        <span class="muted small right">${hechos}/${f.objetivo.length} objetivos · ${sesiones.filter(s => s.realizada).length}/${sesiones.length} sesiones</span></summary>
+      <p class="criterio">🚩 <b>Para pasar de fase:</b> ${esc(f.criterio_paso ?? '—')}</p>
+      <div class="sub-head"><h4>🎯 Objetivos</h4><button class="btn small" data-add="objetivo" data-preset="${esc(JSON.stringify({ id_fase: f.id_fase }))}">+ Objetivo</button></div>
+      <div class="checks">${f.objetivo.map(o => `<label class="check"><input type="checkbox" data-obj="${o.numero_objetivo}" ${o.cumplido ? 'checked' : ''}>
+        <span>${esc(o.descripcion)}<br><span class="muted small">${esc(o.valor_alcanzado ?? '—')} de ${esc(o.valor_meta ?? '—')}</span></span></label>`).join('') || '<p class="muted small">Sin objetivos</p>'}</div>
+      <div class="sub-head"><h4>📅 Sesiones</h4><button class="btn small" data-add="sesion" data-preset="${esc(JSON.stringify({ id_fase: f.id_fase, fecha: hoy() }))}">+ Sesión</button></div>
+      ${sesiones.map(s => `<div class="session ${s.realizada ? 'done' : ''}">
+        <div class="date"><b>${s.fecha ? new Date(s.fecha + 'T00:00').getDate() : '?'}</b><span>${fecha(s.fecha).split(' ')[1] ?? ''}</span></div>
+        <div class="grow">${s.realizada ? `<span class="tag">RPE ${esc(s.rpe ?? '—')}</span><span class="tag pain" style="--p:${(s.dolor ?? 0) * 10}%">Dolor ${esc(s.dolor ?? '—')}</span>` : '<span class="muted small">Pendiente</span>'}
+          <div class="small muted">${s.sesion_ejercicio.map(se => `💪 ${esc(se.ejercicio?.nombre)} ${se.repeticiones ? `${se.series ?? 1}×${se.repeticiones}` : `${se.series ?? ''} series`}`).join(' · ') || 'Sin ejercicios'}</div>
+          ${s.observaciones ? `<div class="small">📝 ${esc(s.observaciones)}</div>` : ''}</div>
+        <div class="acts">${s.realizada ? '' : `<button class="btn small primary" data-done="${s.numero_sesion}">Hecha ✓</button>`}
+          <button class="icon" title="Añadir ejercicio" data-add="sesion_ejercicio" data-preset="${esc(JSON.stringify({ numero_sesion: s.numero_sesion }))}">➕💪</button>
+          <button class="icon" title="Editar" data-edit="sesion" data-id="${s.numero_sesion}">✏️</button></div>
+      </div>`).join('') || '<p class="muted small">Sin sesiones</p>'}
+      ${f.estado !== 'superada' ? `<button class="btn advance" data-advance="${f.id_fase}" data-plan="${p.id_plan}" data-next="${siguiente?.id_fase ?? ''}" data-nextorden="${siguiente?.orden ?? ''}">
+        ${siguiente ? `Fase superada → pasar a la fase ${siguiente.orden}` : '🏁 Última fase superada: ¡alta!'}</button>` : ''}
     </details>`;
+  };
 
   const lesHtml = lesiones.map(l => {
-    const p = Array.isArray(l.plan) ? l.plan[0] : l.plan;
-    return `<div class="card">
-      <div class="head"><h3>🩹 ${esc(l.nombre_lesion)}</h3>${estado(l.gravedad)}</div>
-      <p class="muted">${esc(l.zona_corporal ?? '')} ${esc(l.lado ?? '')} · ${esc(l.fecha_lesion ?? '')}</p>
-      ${p ? `<p>📋 <b>Plan ${p.id_plan}</b>: ${esc(p.fecha_inicio ?? '?')} → vuelta prevista ${esc(p.fecha_vuelta_prevista ?? '?')}</p>
-        ${p.fase.sort((a, b) => a.orden - b.orden).map(faseHtml).join('')}` : '<p class="muted">Sin plan de recuperación.</p>'}
+    const p = one(l.plan);
+    const fs = p ? [...p.fase].sort((a, b) => a.orden - b.orden) : [];
+    const todas = fs.flatMap(f => f.sesion);
+    const quedan = p ? dias(p.fecha_vuelta_prevista) : null;
+    const terminado = fs.length && fs.every(f => f.estado === 'superada');
+    return `<div class="card lesion">
+      <div class="head"><h3>🩹 ${esc(l.nombre_lesion)} ${pill(l.gravedad)}</h3>
+        <button class="icon" title="Editar lesión" data-edit="lesion" data-id="${l.numero_lesion}">✏️</button></div>
+      <p class="muted small">${esc(l.tipo ?? '')} · ${esc(l.zona_corporal ?? '')} ${esc(l.lado ?? '')} · ${fecha(l.fecha_lesion)}</p>
+      ${p ? `
+        <div class="plan-bar"><span>📋 Plan ${p.id_plan}</span><span>Inicio ${fecha(p.fecha_inicio)}</span>
+          <span class="${terminado ? 'ok' : quedan !== null && quedan < 0 ? 'late' : ''}">${terminado ? '🏁 Recuperado' : `🏐 Vuelta ${fecha(p.fecha_vuelta_prevista)}${quedan !== null ? ` (${quedan >= 0 ? `faltan ${quedan} días` : 'superada'})` : ''}`}</span></div>
+        ${stepper(fs)}
+        ${grafica(todas)}
+        ${fs.map(f => faseHtml(f, p, fs)).join('')}
+        <button class="btn small" data-add="fase" data-preset="${esc(JSON.stringify({ id_plan: p.id_plan, orden: fs.length + 1, estado: 'pendiente' }))}">+ Añadir fase</button>`
+        : `<p class="muted">Esta lesión aún no tiene plan de recuperación.</p>
+           <button class="btn primary" data-add="plan" data-preset="${esc(JSON.stringify({ numero_lesion: l.numero_lesion, fecha_inicio: hoy(), fase_actual: 1 }))}">+ Crear plan</button>`}
     </div>`;
   }).join('');
 
-  const testHtml = tests.map(t => `<div class="card">
-      <div class="head"><h3>🧪 Test ${t.id_test} · ${esc(t.fecha ?? '')}</h3>${estado(t.decision)}</div>
-      <p class="muted">Fase ${esc(t.fase?.orden)} del plan ${esc(t.fase?.id_plan)} · dolor medio ${esc(t.dolor_medio ?? '—')}</p>
-      <ul>${t.test_prueba.map(tp => `<li>${tp.superada ? '✅' : '❌'} ${esc(tp.prueba?.nombre)}: ${esc(tp.resultado_obtenido)} ${esc(tp.unidad_registrada ?? tp.prueba?.unidad ?? '')} <span class="muted">(${esc(tp.lado_evaluado ?? '')}, ${esc(tp.num_intentos ?? '?')} intentos)</span></li>`).join('') || '<li class="muted">Sin pruebas</li>'}</ul>
+  const testHtml = tests.map(t => `<div class="card test">
+      <div class="head"><h3>🧪 Test del ${fecha(t.fecha)} ${pill(t.decision)}</h3>
+        <button class="btn small" data-add="test_prueba" data-preset="${esc(JSON.stringify({ id_test: t.id_test }))}">+ Prueba</button></div>
+      <p class="muted small">Fase ${esc(one(t.fase)?.orden)} del plan ${esc(one(t.fase)?.id_plan)} · dolor medio ${esc(t.dolor_medio ?? '—')}</p>
+      <div class="results">${t.test_prueba.map(tp => `<div class="result ${tp.superada ? 'ok' : 'ko'}">
+        <b>${esc(tp.resultado_obtenido)} <small>${esc(tp.unidad_registrada ?? tp.prueba?.unidad ?? '')}</small></b>
+        <span>${esc(tp.prueba?.nombre)}</span><span class="small">${tp.superada ? '✅ Superada' : '❌ No superada'} · ${esc(tp.lado_evaluado ?? '')}</span></div>`).join('') || '<p class="muted small">Sin pruebas</p>'}</div>
     </div>`).join('');
+
+  const fasesJugador = lesiones.flatMap(l => one(l.plan)?.fase ?? []);
+  const faseActual = fasesJugador.find(f => f.estado === 'en curso');
+  const e = edad(d.fecha_nacimiento);
 
   main.innerHTML = `
     <a href="#inicio" class="back">‹ Inicio</a>
-    <div class="profile card">
-      <div class="avatar big">${esc(d.nombre[0])}</div>
-      <div><h1>${esc(d.nombre)} ${esc(d.apellidos)}</h1>
-      <p class="muted">DNI ${esc(d.dni)} · ${esc(d.posicion ?? '')} · ${esc(d.anios_experiencia ?? '?')} años de experiencia<br>
-      ${esc(d.altura ?? '?')} m · ${esc(d.peso ?? '?')} kg · ${esc(d.email ?? '')}</p></div>
+    <div class="profile" style="--c:${posColor(d.posicion)}">
+      ${avatar(d, 'big')}
+      <div class="grow"><h1>${esc(d.nombre)} ${esc(d.apellidos)}</h1>${posBadge(d.posicion)}
+        <div class="facts"><span><b>${e ?? '—'}</b> años</span><span><b>${esc(d.altura ?? '—')}</b> m</span><span><b>${esc(d.peso ?? '—')}</b> kg</span><span><b>${esc(d.anios_experiencia ?? '—')}</b> años jugando</span></div>
+        <p class="muted small">DNI ${esc(d.dni)} · ${esc(d.email ?? '')}</p></div>
+      <button class="icon" title="Editar jugador" data-edit="deportista" data-id="${esc(d.dni)}">✏️</button>
     </div>
-    <h2>Lesiones y planes</h2>${lesHtml || '<p class="muted">Sin lesiones registradas.</p>'}
-    <h2>Tests funcionales</h2>${testHtml || '<p class="muted">Sin tests.</p>'}`;
+    <div class="quick">
+      <button class="btn primary" data-add="lesion" data-preset="${esc(JSON.stringify({ dni: d.dni, fecha_lesion: hoy() }))}">🩹 Nueva lesión</button>
+      ${faseActual ? `<button class="btn" data-add="sesion" data-preset="${esc(JSON.stringify({ id_fase: faseActual.id_fase, fecha: hoy() }))}">📅 Nueva sesión</button>` : ''}
+      ${fasesJugador.length ? `<button class="btn" data-add="test_funcional" data-preset="${esc(JSON.stringify({ dni: d.dni, id_fase: faseActual?.id_fase ?? '', fecha: hoy() }))}">🧪 Nuevo test</button>` : ''}
+    </div>
+    <h2>Lesiones y recuperación</h2>${lesHtml || '<div class="card empty">✅ Sin lesiones registradas.</div>'}
+    <h2>Tests funcionales</h2>${testHtml || '<div class="card empty">Sin tests todavía.</div>'}`;
+
+  // Acciones rápidas
+  main.querySelectorAll('[data-add]').forEach(b => (b.onclick = () => openForm(b.dataset.add, null, JSON.parse(b.dataset.preset || '{}'))));
+  main.querySelectorAll('[data-edit]').forEach(b => (b.onclick = async () => {
+    const t = b.dataset.edit, pk = TABLES[t].pk[0];
+    const { data } = await db.from(t).select('*').eq(pk, b.dataset.id).single();
+    openForm(t, data);
+  }));
+  main.querySelectorAll('[data-done]').forEach(b => (b.onclick = () => abrirSesionHecha(b.dataset.done)));
+  main.querySelectorAll('[data-obj]').forEach(c => (c.onchange = async () => {
+    if (await save('objetivo', { cumplido: c.checked }, { numero_objetivo: c.dataset.obj })) { toast(c.checked ? 'Objetivo cumplido 🎉' : 'Objetivo pendiente'); route(); }
+  }));
+  main.querySelectorAll('[data-advance]').forEach(b => (b.onclick = async () => {
+    const { advance, plan, next, nextorden } = b.dataset;
+    if (!confirm(next ? `¿Dar la fase por superada y pasar a la fase ${nextorden}?` : '¿Dar la última fase por superada? El jugador queda recuperado.')) return;
+    if (!await save('fase', { estado: 'superada' }, { id_fase: advance })) return;
+    if (next) { await save('fase', { estado: 'en curso' }, { id_fase: next }); await save('plan', { fase_actual: Number(nextorden) }, { id_plan: plan }); }
+    toast(next ? `¡Pasa a la fase ${nextorden}! 💪` : '¡Recuperado! 🏐');
+    route();
+  }));
+}
+
+// Marcar una sesión como hecha pidiendo RPE y dolor
+function abrirSesionHecha(id) {
+  const dlg = $('#dialog');
+  const scale = (n, label) => `<label class="field"><span>${label}: <b id="v-${n}">3</b>/10</span>
+    <input type="range" name="${n}" min="0" max="10" value="3" oninput="document.getElementById('v-${n}').textContent=this.value"></label>`;
+  dlg.innerHTML = `<form class="form"><h2>✅ Sesión hecha</h2>
+    ${scale('rpe', 'Esfuerzo percibido (RPE)')}${scale('dolor', 'Dolor')}
+    <label class="field"><span>Observaciones</span><textarea name="observaciones" rows="2"></textarea></label>
+    <div class="buttons"><button type="button" class="btn" id="cancel">Cancelar</button><button class="btn primary">Guardar</button></div></form>`;
+  dlg.showModal();
+  $('#cancel', dlg).onclick = () => dlg.close();
+  $('form', dlg).onsubmit = async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const data = { realizada: true, rpe: Number(fd.get('rpe')), dolor: Number(fd.get('dolor')) };
+    if (fd.get('observaciones')) data.observaciones = fd.get('observaciones');
+    if (await save('sesion', data, { numero_sesion: id })) { dlg.close(); toast('Sesión registrada 💪'); route(); }
+  };
 }
 
 // ---------- tablas (alta, edición y borrado) ----------
 async function renderTable(name) {
   const cfg = TABLES[name];
-  const fkTables = [...new Set(cfg.fields.filter(f => f.type === 'fk').map(f => f.ref.table))];
-  for (const t of fkTables) delete refCache[t];
-  const [rows, ...refList] = await Promise.all([load(name), ...fkTables.map(refRows)]);
-  const refs = Object.fromEntries(fkTables.map((t, i) => [t, refList[i]]));
+  const [rows, refs] = await Promise.all([load(name), getRefs(name)]);
+  const isPlayers = name === 'deportista';
 
   main.innerHTML = `
-    <div class="head"><h1>${cfg.icon} ${esc(cfg.title)}</h1>
-      <button class="btn primary" id="add">+ Añadir ${esc(cfg.single)}</button></div>
-    <input id="search" class="search" placeholder="Buscar…">
+    <div class="head"><h1>${cfg.icon} ${esc(isPlayers ? 'Jugadores' : cfg.title)}</h1>
+      <button class="btn primary" id="add">+ Añadir ${esc(isPlayers ? 'jugador' : cfg.single)}</button></div>
+    <input id="search" class="search" placeholder="🔍 Buscar…">
+    ${isPlayers ? `<div class="players">${rows.map(d => `<div class="player small-card" style="--c:${posColor(d.posicion)}" data-row>
+        <a class="player-top" href="#ficha/${encodeURIComponent(d.dni)}">${avatar(d)}<div><b>${esc(d.nombre)} ${esc(d.apellidos)}</b>${posBadge(d.posicion)}</div></a>
+        <p class="muted small">DNI ${esc(d.dni)} · ${esc(d.altura ?? '—')} m · ${esc(d.peso ?? '—')} kg</p>
+        <div class="acts"><a class="btn small" href="#ficha/${encodeURIComponent(d.dni)}">Ver ficha</a>
+          <button class="icon" data-edit="${rows.indexOf(d)}">✏️</button><button class="icon" data-del="${rows.indexOf(d)}">🗑️</button></div>
+      </div>`).join('')}</div>` : `
     <div class="table-wrap"><table>
       <thead><tr>${cfg.fields.map(f => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr></thead>
-      <tbody>${rows.map((r, i) => `<tr data-i="${i}">${cfg.fields.map(f => `<td data-label="${esc(f.label)}">${fmt(f, r[f.name], refs)}</td>`).join('')}
+      <tbody>${rows.map((r, i) => `<tr data-row>${cfg.fields.map(f => `<td data-label="${esc(f.label)}">${fmt(f, r[f.name], refs)}</td>`).join('')}
         <td class="actions"><button class="icon" data-edit="${i}" title="Editar">✏️</button><button class="icon" data-del="${i}" title="Borrar">🗑️</button></td></tr>`).join('')}
-      </tbody></table>
-      ${rows.length ? '' : '<p class="muted pad">No hay registros todavía.</p>'}</div>`;
+      </tbody></table></div>`}
+    ${rows.length ? '' : '<p class="muted pad">No hay registros todavía.</p>'}`;
 
-  $('#add').onclick = () => openForm(name, null, refs);
+  $('#add').onclick = () => openForm(name);
   $('#search').oninput = e => {
     const q = e.target.value.toLowerCase();
-    main.querySelectorAll('tbody tr').forEach(tr => (tr.hidden = !tr.textContent.toLowerCase().includes(q)));
+    main.querySelectorAll('[data-row]').forEach(el => (el.hidden = !el.textContent.toLowerCase().includes(q)));
   };
-  main.querySelectorAll('[data-edit]').forEach(b => (b.onclick = () => openForm(name, rows[b.dataset.edit], refs)));
+  main.querySelectorAll('[data-edit]').forEach(b => (b.onclick = () => openForm(name, rows[b.dataset.edit])));
   main.querySelectorAll('[data-del]').forEach(b => (b.onclick = () => removeRow(name, rows[b.dataset.del])));
 }
 
-function inputFor(f, value, refs, editing) {
-  const v = value ?? '';
+function inputFor(f, v, refs, locked) {
+  v = v ?? '';
   const req = f.required ? 'required' : '';
-  const locked = editing && TABLES_PK_LOCK(f) ? 'disabled' : '';
+  const dis = locked ? 'disabled' : '';
   if (f.type === 'fk') {
-    return `<select name="${f.name}" ${req} ${locked}><option value="">— Elegir —</option>${refs[f.ref.table].map(r =>
+    return `<select name="${f.name}" ${req} ${dis}><option value="">— Elegir —</option>${refs[f.ref.table].map(r =>
       `<option value="${esc(r[f.ref.key])}" ${String(r[f.ref.key]) === String(v) ? 'selected' : ''}>${esc(f.ref.show(r))}</option>`).join('')}</select>`;
   }
   if (f.type === 'select') {
-    return `<select name="${f.name}" ${req}><option value="">—</option>${f.options.map(o =>
-      `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    return `<div class="chips">${f.options.map(o => `<label class="chip"><input type="radio" name="${f.name}" value="${esc(o)}" ${o === v ? 'checked' : ''} ${req}><span>${esc(o)}</span></label>`).join('')}</div>`;
   }
-  if (f.type === 'bool') return `<label class="switch"><input type="checkbox" name="${f.name}" ${v ? 'checked' : ''}> Sí</label>`;
+  if (f.type === 'bool') return `<label class="switch"><input type="checkbox" name="${f.name}" ${v ? 'checked' : ''}><i></i> Sí</label>`;
   if (f.type === 'textarea') return `<textarea name="${f.name}" rows="3" ${req}>${esc(v)}</textarea>`;
+  if (f.type === 'number' && f.min === 0 && f.max === 10) {
+    return `<div class="range"><input type="range" name="${f.name}" min="0" max="10" step="${f.step ?? 1}" value="${esc(v === '' ? 0 : v)}" ${v === '' ? 'data-untouched' : ''}
+      oninput="this.removeAttribute('data-untouched');this.nextElementSibling.textContent=this.value"><b>${v === '' ? '—' : esc(v)}</b></div>`;
+  }
   const extra = ['step', 'min', 'max'].filter(a => f[a] !== undefined).map(a => `${a}="${f[a]}"`).join(' ');
   const val = f.type === 'time' ? String(v).slice(0, 5) : v;
-  return `<input type="${f.type}" name="${f.name}" value="${esc(val)}" ${extra} ${req} ${locked}>`;
+  return `<input type="${f.type}" name="${f.name}" value="${esc(val)}" ${extra} ${req} ${dis}>`;
 }
 
-let currentPk = [];
-function TABLES_PK_LOCK(f) { return currentPk.includes(f.name); }
-
-function openForm(name, row, refs) {
+async function openForm(name, row = null, preset = {}) {
   const cfg = TABLES[name];
-  currentPk = cfg.pk;
+  const refs = await getRefs(name);
   const editing = !!row;
+  const values = { ...preset, ...(row ?? {}) };
   const fields = cfg.fields.filter(f => !(f.auto && !editing));
   const dlg = $('#dialog');
-  dlg.innerHTML = `<form method="dialog" class="form">
-    <h2>${editing ? 'Editar' : 'Nuevo'} ${esc(cfg.single)}</h2>
+  dlg.innerHTML = `<form class="form">
+    <h2>${cfg.icon} ${editing ? 'Editar' : nuevo(cfg.single)} ${esc(name === 'deportista' ? 'jugador' : cfg.single)}</h2>
     ${fields.map(f => `<label class="field"><span>${esc(f.label)}${f.required ? ' *' : ''}</span>
-      ${f.auto ? `<input value="${esc(row[f.name])}" disabled>` : inputFor(f, row?.[f.name], refs, editing)}</label>`).join('')}
+      ${f.auto ? `<input value="${esc(row[f.name])}" disabled>` : inputFor(f, values[f.name], refs, editing && cfg.pk.includes(f.name))}</label>`).join('')}
     <div class="buttons"><button type="button" class="btn" id="cancel">Cancelar</button>
     <button class="btn primary" type="submit">Guardar</button></div></form>`;
   dlg.showModal();
@@ -217,16 +407,14 @@ function openForm(name, row, refs) {
     for (const f of fields) {
       if (f.auto || (editing && cfg.pk.includes(f.name))) continue;
       if (f.type === 'bool') { data[f.name] = fd.has(f.name); continue; }
-      const raw = fd.get(f.name);
+      const raw = e.target.elements[f.name]?.hasAttribute?.('data-untouched') ? '' : fd.get(f.name);
       data[f.name] = raw === '' || raw === null ? null : (f.type === 'number' ? Number(raw) : raw);
     }
     const match = editing ? Object.fromEntries(cfg.pk.map(k => [k, row[k]])) : null;
-    const { error } = editing ? await db.from(name).update(data).match(match) : await db.from(name).insert(data);
-    if (error) return toast(traducir(error), true);
+    if (!await save(name, data, match)) return;
     dlg.close();
-    toast(editing ? 'Cambios guardados' : 'Registro añadido');
-    Object.keys(refCache).forEach(k => delete refCache[k]);
-    renderTable(name);
+    toast(editing ? 'Cambios guardados' : 'Registro añadido ✅');
+    route();
   };
 }
 
@@ -236,15 +424,7 @@ async function removeRow(name, row) {
   const { error } = await db.from(name).delete().match(Object.fromEntries(cfg.pk.map(k => [k, row[k]])));
   if (error) return toast(traducir(error), true);
   toast('Registro borrado');
-  renderTable(name);
-}
-
-function traducir(e) {
-  if (e.code === '23505') return 'Ya existe un registro con esa clave.';
-  if (e.code === '23503') return 'El registro relacionado no existe.';
-  if (e.code === '23514') return 'Algún valor está fuera del rango permitido.';
-  if (e.code === '23502') return 'Falta un campo obligatorio.';
-  return e.message;
+  route();
 }
 
 $('#menu').onclick = () => document.body.classList.toggle('menu-open');
