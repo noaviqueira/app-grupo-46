@@ -67,7 +67,7 @@ async function save(table, data, match) {
 }
 
 function traducir(e) {
-  if (e.code === '23505') return 'Ya existe un registro con esa clave.';
+  if (e.code === '23505') return 'Ya existe un registro con esa clave (recuerda: cada fase se evalúa con un solo test y cada lesión genera un solo plan).';
   if (e.code === '23503') return 'El registro relacionado no existe.';
   if (e.code === '23514') return 'Algún valor está fuera del rango permitido.';
   if (e.code === '23502') return 'Falta un campo obligatorio.';
@@ -79,7 +79,7 @@ const MENU = [
   ['Principal', [['inicio', '🏠', 'Inicio'], ['deportista', '🏐', 'Jugadores']]],
   ['Recuperación', [['lesion', '🩹', 'Lesiones'], ['plan', '📋', 'Planes'], ['fase', '🪜', 'Fases'], ['objetivo', '🎯', 'Objetivos'], ['sesion', '📅', 'Sesiones'], ['test_funcional', '🧪', 'Tests funcionales']]],
   ['Catálogos', [['ejercicio', '💪', 'Ejercicios'], ['prueba', '📏', 'Pruebas']]],
-  ['Relaciones N:M', [['sesion_ejercicio', '🔗', 'Sesión ↔ Ejercicio'], ['test_prueba', '🔗', 'Test ↔ Prueba']]],
+  ['Correspondencias', [['genera', '🔗', 'Genera (lesión ↔ plan)'], ['contiene', '🔗', 'Contiene (sesión ↔ ejercicio)'], ['incluye', '🔗', 'Incluye (test ↔ prueba)']]],
 ];
 function renderNav(active) {
   nav.innerHTML = MENU.map(([g, items]) => `<p class="group">${g}</p>` + items.map(([k, i, t]) =>
@@ -107,15 +107,15 @@ async function route() {
 async function renderInicio() {
   const [{ data: dep }, { data: les }, { data: ses }, { data: tests }] = await Promise.all([
     db.from('deportista').select('*').order('nombre'),
-    db.from('lesion').select('*, plan(*, fase(*))'),
-    db.from('sesion').select('*, fase(orden, plan(lesion(nombre_lesion, deportista(dni, nombre, apellidos, posicion))))').order('fecha'),
+    db.from('lesion').select('*, genera(plan(*, fase(*)))'),
+    db.from('sesion').select('*, fase(orden, plan(genera(lesion(nombre_lesion, deportista(dni, nombre, apellidos, posicion)))))').order('fecha'),
     db.from('test_funcional').select('*, deportista(dni, nombre, apellidos)').order('fecha', { ascending: false }),
   ]);
-  const jugadorDe = s => one(one(one(s.fase)?.plan)?.lesion)?.deportista;
+  const jugadorDe = s => one(one(one(one(s.fase)?.plan)?.genera)?.lesion)?.deportista;
 
   // Estado de cada jugador
   const info = dep.map(d => {
-    const planes = les.filter(l => l.dni === d.dni).map(l => ({ l, p: one(l.plan) })).filter(x => x.p);
+    const planes = les.filter(l => l.dni === d.dni).map(l => ({ l, p: one(one(l.genera)?.plan) })).filter(x => x.p);
     const activo = planes.find(x => x.p.fase.some(f => f.estado !== 'superada')) ?? null;
     const fs = activo ? [...activo.p.fase].sort((a, b) => a.orden - b.orden) : [];
     const actual = fs.find(f => f.estado === 'en curso') ?? fs.find(f => f.estado === 'pendiente');
@@ -157,7 +157,7 @@ async function renderInicio() {
         ${proximas.map(s => { const j = jugadorDe(s); return `<div class="row-item">
           <div class="date"><b>${new Date((s.fecha ?? hoy()) + 'T00:00').getDate()}</b><span>${fecha(s.fecha).split(' ')[1] ?? ''}</span></div>
           <div class="grow"><b>${esc(j?.nombre ?? '?')} ${esc(j?.apellidos ?? '')}</b><br><span class="muted small">${esc((s.hora ?? '').slice(0, 5))} · Fase ${esc(one(s.fase)?.orden)}</span></div>
-          <button class="btn small" data-done="${s.numero_sesion}">Hecha ✓</button></div>`; }).join('') || '<p class="muted">No hay sesiones pendientes.</p>'}
+          <button class="btn small" data-done="${s.numero_sesion}" data-fase="${s.id_fase}">Hecha ✓</button></div>`; }).join('') || '<p class="muted">No hay sesiones pendientes.</p>'}
       </section>
       <section class="panel"><h2>⚠️ Avisos</h2>
         ${alertas.map(a => `<a class="row-item alert" href="#ficha/${encodeURIComponent(a.j?.dni ?? '')}"><b>${esc(a.j?.nombre ?? '?')}</b><span class="small">${esc(a.t)}</span></a>`).join('') || '<p class="muted">Todo en orden 👍</p>'}
@@ -166,7 +166,7 @@ async function renderInicio() {
     <h2>Plantilla</h2>
     <div class="players">${info.map(card).join('') || '<p class="muted">Todavía no hay jugadores.</p>'}</div>`;
 
-  main.querySelectorAll('[data-done]').forEach(b => (b.onclick = () => abrirSesionHecha(b.dataset.done)));
+  main.querySelectorAll('[data-done]').forEach(b => (b.onclick = () => abrirSesionHecha(b.dataset.done, b.dataset.fase)));
   main.querySelectorAll('[data-new]').forEach(b => (b.onclick = () => openForm(b.dataset.new)));
 }
 
@@ -203,9 +203,9 @@ async function renderFicha(dni) {
   const { data: d } = await db.from('deportista').select('*').eq('dni', dni).maybeSingle();
   if (!d) { main.innerHTML = '<p>Jugador no encontrado.</p>'; return; }
   const [{ data: lesiones }, { data: tests }] = await Promise.all([
-    db.from('lesion').select('*, plan(*, fase(*, objetivo(*), sesion(*, sesion_ejercicio(*, ejercicio(nombre)))))')
+    db.from('lesion').select('*, genera(plan(*, fase(*, objetivo(*), sesion(*, contiene(*, ejercicio(nombre))))))')
       .eq('dni', dni).order('fecha_lesion', { ascending: false }),
-    db.from('test_funcional').select('*, fase(orden, id_plan), test_prueba(*, prueba(nombre, unidad))')
+    db.from('test_funcional').select('*, fase(orden, id_plan), incluye(*, prueba(nombre))')
       .eq('dni', dni).order('fecha', { ascending: false }),
   ]);
 
@@ -227,10 +227,10 @@ async function renderFicha(dni) {
       ${sesiones.map(s => `<div class="session ${s.realizada ? 'done' : ''}">
         <div class="date"><b>${s.fecha ? new Date(s.fecha + 'T00:00').getDate() : '?'}</b><span>${fecha(s.fecha).split(' ')[1] ?? ''}</span></div>
         <div class="grow">${s.realizada ? `<span class="tag">RPE ${esc(s.rpe ?? '—')}</span><span class="tag pain" style="--p:${(s.dolor ?? 0) * 10}%">Dolor ${esc(s.dolor ?? '—')}</span>` : '<span class="muted small">Pendiente</span>'}
-          <div class="small muted">${s.sesion_ejercicio.map(se => `💪 ${esc(se.ejercicio?.nombre)} ${se.repeticiones ? `${se.series ?? 1}×${se.repeticiones}` : `${se.series ?? ''} series`}`).join(' · ') || 'Sin ejercicios'}</div>
+          <div class="small muted">${s.contiene.map(se => `💪 ${esc(se.ejercicio?.nombre)} ${se.repeticiones ? `${se.series ?? 1}×${se.repeticiones}` : `${se.series ?? ''} series`}`).join(' · ') || 'Sin ejercicios'}</div>
           ${s.observaciones ? `<div class="small">📝 ${esc(s.observaciones)}</div>` : ''}</div>
-        <div class="acts">${s.realizada ? '' : `<button class="btn small primary" data-done="${s.numero_sesion}">Hecha ✓</button>`}
-          <button class="icon" title="Añadir ejercicio" data-add="sesion_ejercicio" data-preset="${esc(JSON.stringify({ numero_sesion: s.numero_sesion }))}">➕💪</button>
+        <div class="acts">${s.realizada ? '' : `<button class="btn small primary" data-done="${s.numero_sesion}" data-fase="${s.id_fase}">Hecha ✓</button>`}
+          <button class="icon" title="Añadir ejercicio" data-add="contiene" data-preset="${esc(JSON.stringify({ numero_sesion: s.numero_sesion }))}">➕💪</button>
           <button class="icon" title="Editar" data-edit="sesion" data-id="${s.numero_sesion}">✏️</button></div>
       </div>`).join('') || '<p class="muted small">Sin sesiones</p>'}
       ${f.estado !== 'superada' ? `<button class="btn advance" data-advance="${f.id_fase}" data-plan="${p.id_plan}" data-next="${siguiente?.id_fase ?? ''}" data-nextorden="${siguiente?.orden ?? ''}">
@@ -239,14 +239,14 @@ async function renderFicha(dni) {
   };
 
   const lesHtml = lesiones.map(l => {
-    const p = one(l.plan);
+    const p = one(one(l.genera)?.plan);
     const fs = p ? [...p.fase].sort((a, b) => a.orden - b.orden) : [];
     const todas = fs.flatMap(f => f.sesion);
     const quedan = p ? dias(p.fecha_vuelta_prevista) : null;
     const terminado = fs.length && fs.every(f => f.estado === 'superada');
     return `<div class="card lesion">
       <div class="head"><h3>🩹 ${esc(l.nombre_lesion)} ${pill(l.gravedad)}</h3>
-        <button class="icon" title="Editar lesión" data-edit="lesion" data-id="${l.numero_lesion}">✏️</button></div>
+        <button class="icon" title="Editar lesión" data-edit="lesion" data-key="numero_lesion" data-id="${l.numero_lesion}">✏️</button></div>
       <p class="muted small">${esc(l.tipo ?? '')} · ${esc(l.zona_corporal ?? '')} ${esc(l.lado ?? '')} · ${fecha(l.fecha_lesion)}</p>
       ${p ? `
         <div class="plan-bar"><span>📋 Plan ${p.id_plan}</span><span>Inicio ${fecha(p.fecha_inicio)}</span>
@@ -256,20 +256,20 @@ async function renderFicha(dni) {
         ${fs.map(f => faseHtml(f, p, fs)).join('')}
         <button class="btn small" data-add="fase" data-preset="${esc(JSON.stringify({ id_plan: p.id_plan, orden: fs.length + 1, estado: 'pendiente' }))}">+ Añadir fase</button>`
         : `<p class="muted">Esta lesión aún no tiene plan de recuperación.</p>
-           <button class="btn primary" data-add="plan" data-preset="${esc(JSON.stringify({ numero_lesion: l.numero_lesion, fecha_inicio: hoy(), fase_actual: 1 }))}">+ Crear plan</button>`}
+           <button class="btn primary" data-crearplan="${l.numero_lesion}" data-dni="${esc(l.dni)}">+ Crear plan</button>`}
     </div>`;
   }).join('');
 
   const testHtml = tests.map(t => `<div class="card test">
       <div class="head"><h3>🧪 Test del ${fecha(t.fecha)} ${pill(t.decision)}</h3>
-        <button class="btn small" data-add="test_prueba" data-preset="${esc(JSON.stringify({ id_test: t.id_test }))}">+ Prueba</button></div>
+        <button class="btn small" data-add="incluye" data-preset="${esc(JSON.stringify({ id_test: t.id_test }))}">+ Prueba</button></div>
       <p class="muted small">Fase ${esc(one(t.fase)?.orden)} del plan ${esc(one(t.fase)?.id_plan)} · dolor medio ${esc(t.dolor_medio ?? '—')}</p>
-      <div class="results">${t.test_prueba.map(tp => `<div class="result ${tp.superada ? 'ok' : 'ko'}">
-        <b>${esc(tp.resultado_obtenido)} <small>${esc(tp.unidad_registrada ?? tp.prueba?.unidad ?? '')}</small></b>
+      <div class="results">${t.incluye.map(tp => `<div class="result ${tp.superada ? 'ok' : 'ko'}">
+        <b>${esc(tp.resultado_obtenido)} <small>${esc(tp.unidad_registrada ?? '')}</small></b>
         <span>${esc(tp.prueba?.nombre)}</span><span class="small">${tp.superada ? '✅ Superada' : '❌ No superada'} · ${esc(tp.lado_evaluado ?? '')}</span></div>`).join('') || '<p class="muted small">Sin pruebas</p>'}</div>
     </div>`).join('');
 
-  const fasesJugador = lesiones.flatMap(l => one(l.plan)?.fase ?? []);
+  const fasesJugador = lesiones.flatMap(l => one(one(l.genera)?.plan)?.fase ?? []);
   const faseActual = fasesJugador.find(f => f.estado === 'en curso');
   const e = edad(d.fecha_nacimiento);
 
@@ -293,11 +293,19 @@ async function renderFicha(dni) {
   // Acciones rápidas
   main.querySelectorAll('[data-add]').forEach(b => (b.onclick = () => openForm(b.dataset.add, null, JSON.parse(b.dataset.preset || '{}'))));
   main.querySelectorAll('[data-edit]').forEach(b => (b.onclick = async () => {
-    const t = b.dataset.edit, pk = TABLES[t].pk[0];
+    const t = b.dataset.edit, pk = b.dataset.key || TABLES[t].pk[0];
     const { data } = await db.from(t).select('*').eq(pk, b.dataset.id).single();
     openForm(t, data);
   }));
-  main.querySelectorAll('[data-done]').forEach(b => (b.onclick = () => abrirSesionHecha(b.dataset.done)));
+  main.querySelectorAll('[data-done]').forEach(b => (b.onclick = () => abrirSesionHecha(b.dataset.done, b.dataset.fase)));
+  // "genera": crea el plan y lo enlaza con la lesión
+  main.querySelectorAll('[data-crearplan]').forEach(b => (b.onclick = async () => {
+    const { data: plan, error } = await db.from('plan').insert({ fecha_inicio: hoy(), fase_actual: 1 }).select().single();
+    if (error) return toast(traducir(error), true);
+    if (!await save('genera', { dni: b.dataset.dni, numero_lesion: Number(b.dataset.crearplan), id_plan: plan.id_plan })) return;
+    toast('Plan creado: añade la fecha de vuelta y las fases');
+    openForm('plan', plan);
+  }));
   main.querySelectorAll('[data-obj]').forEach(c => (c.onchange = async () => {
     if (await save('objetivo', { cumplido: c.checked }, { numero_objetivo: c.dataset.obj })) { toast(c.checked ? 'Objetivo cumplido 🎉' : 'Objetivo pendiente'); route(); }
   }));
@@ -312,7 +320,7 @@ async function renderFicha(dni) {
 }
 
 // Marcar una sesión como hecha pidiendo RPE y dolor
-function abrirSesionHecha(id) {
+function abrirSesionHecha(id, fase) {
   const dlg = $('#dialog');
   const scale = (n, label) => `<label class="field"><span>${label}: <b id="v-${n}">3</b>/10</span>
     <input type="range" name="${n}" min="0" max="10" value="3" oninput="document.getElementById('v-${n}').textContent=this.value"></label>`;
@@ -327,7 +335,7 @@ function abrirSesionHecha(id) {
     const fd = new FormData(e.target);
     const data = { realizada: true, rpe: Number(fd.get('rpe')), dolor: Number(fd.get('dolor')) };
     if (fd.get('observaciones')) data.observaciones = fd.get('observaciones');
-    if (await save('sesion', data, { numero_sesion: id })) { dlg.close(); toast('Sesión registrada 💪'); route(); }
+    if (await save('sesion', data, { numero_sesion: id, id_fase: fase })) { dlg.close(); toast('Sesión registrada 💪'); route(); }
   };
 }
 
@@ -390,7 +398,7 @@ async function openForm(name, row = null, preset = {}) {
   const refs = await getRefs(name);
   const editing = !!row;
   const values = { ...preset, ...(row ?? {}) };
-  const fields = cfg.fields.filter(f => !(f.auto && !editing));
+  const fields = cfg.fields.filter(f => !(f.auto && !editing) && f.type !== 'derived');
   const dlg = $('#dialog');
   dlg.innerHTML = `<form class="form">
     <h2>${cfg.icon} ${editing ? 'Editar' : nuevo(cfg.single)} ${esc(name === 'deportista' ? 'jugador' : cfg.single)}</h2>
@@ -409,6 +417,11 @@ async function openForm(name, row = null, preset = {}) {
       if (f.type === 'bool') { data[f.name] = fd.has(f.name); continue; }
       const raw = e.target.elements[f.name]?.hasAttribute?.('data-untouched') ? '' : fd.get(f.name);
       data[f.name] = raw === '' || raw === null ? null : (f.type === 'number' ? Number(raw) : raw);
+    }
+    // claves compuestas: rellenar las columnas que salen de otra clave foránea
+    for (const f of cfg.fields.filter(f => f.type === 'derived' && !(editing && cfg.pk.includes(f.name)))) {
+      const src = refs[f.from.table]?.find(r => String(r[f.from.key]) === String(data[f.from.via] ?? row?.[f.from.via]));
+      data[f.name] = src ? src[f.from.col] : null;
     }
     const match = editing ? Object.fromEntries(cfg.pk.map(k => [k, row[k]])) : null;
     if (!await save(name, data, match)) return;

@@ -13,21 +13,22 @@ App web para seguir la **recuperación de lesiones de jugadores de voleibol**, c
 - **Ficha del deportista:** sus lesiones, el plan que generan, las fases con objetivos y sesiones, y los tests funcionales con sus pruebas.
 - **Una pantalla por tabla** para añadir, editar, borrar y buscar registros.
 
-## Modelo (tablas)
+## Modelo (tablas) · versión 2 del diagrama
 
-| Entidad / relación | Tabla | Tipo |
-|---|---|---|
-| Deportista | `deportista` | entidad |
-| Lesión (Sufre) | `lesion` | 1:N con deportista |
-| Plan (Genera) | `plan` | 1:1 con lesión |
-| Fases (Se divide) | `fase` | 1:N con plan |
-| Objetivos (Fija) | `objetivo` | 1:N con fase |
-| Sesión (Incluye) | `sesion` | 1:N con fase |
-| Ejercicio | `ejercicio` | entidad |
-| Contiene | `sesion_ejercicio` | N:M sesión–ejercicio |
-| Test funcional (Realiza, Se evalúan) | `test_funcional` | 1:N con deportista y con fase |
-| Prueba | `prueba` | entidad |
-| Incluye | `test_prueba` | N:M test–prueba |
+| Entidad / correspondencia | Tabla | Clave primaria | Tipo |
+|---|---|---|---|
+| Deportista | `deportista` | dni | entidad |
+| Lesión (sufre) | `lesion` | dni + número de lesión | 1:N con deportista |
+| Plan | `plan` | id_plan | entidad |
+| genera | `genera` | dni + número de lesión | 1:1 lesión–plan (opcional) |
+| Fases (se divide) | `fase` | id_fase | 1:N con plan |
+| Objetivos (fija) | `objetivo` | id_fase + número de objetivo | 1:N con fase |
+| Sesión (programa) | `sesion` | nº de sesión + id_fase | 1:N con fase |
+| Ejercicio | `ejercicio` | id_ejercicio | entidad |
+| contiene | `contiene` | nº de sesión + id_fase + id_ejercicio | N:M sesión–ejercicio |
+| Test funcional (realiza, se evalúa) | `test_funcional` | id_test | 1:N con deportista, 1:1 con fase |
+| Prueba | `prueba` | id_prueba | entidad |
+| incluye | `incluye` | id_test + id_prueba | N:M test–prueba |
 
 ## Abrirla
 
