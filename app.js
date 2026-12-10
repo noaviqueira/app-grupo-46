@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY, TABLES } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, TABLES } from './config.js?v=4';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (s, el = document) => el.querySelector(s);
@@ -105,12 +105,15 @@ async function route() {
 
 // ---------- inicio ----------
 async function renderInicio() {
-  const [{ data: dep }, { data: les }, { data: ses }, { data: tests }] = await Promise.all([
+  const res = await Promise.all([
     db.from('deportista').select('*').order('nombre'),
     db.from('lesion').select('*, genera(plan(*, fase(*)))'),
     db.from('sesion').select('*, fase(orden, plan(genera(lesion(nombre_lesion, deportista(dni, nombre, apellidos, posicion)))))').order('fecha'),
     db.from('test_funcional').select('*, deportista(dni, nombre, apellidos)').order('fecha', { ascending: false }),
   ]);
+  const fallo = res.find(r => r.error);
+  if (fallo) throw fallo.error;
+  const [dep, les, ses, tests] = res.map(r => r.data);
   const jugadorDe = s => one(one(one(one(s.fase)?.plan)?.genera)?.lesion)?.deportista;
 
   // Estado de cada jugador
@@ -202,12 +205,15 @@ function grafica(sesiones) {
 async function renderFicha(dni) {
   const { data: d } = await db.from('deportista').select('*').eq('dni', dni).maybeSingle();
   if (!d) { main.innerHTML = '<p>Jugador no encontrado.</p>'; return; }
-  const [{ data: lesiones }, { data: tests }] = await Promise.all([
+  const res = await Promise.all([
     db.from('lesion').select('*, genera(plan(*, fase(*, objetivo(*), sesion(*, contiene(*, ejercicio(nombre))))))')
       .eq('dni', dni).order('fecha_lesion', { ascending: false }),
     db.from('test_funcional').select('*, fase(orden, id_plan), incluye(*, prueba(nombre))')
       .eq('dni', dni).order('fecha', { ascending: false }),
   ]);
+  const fallo = res.find(r => r.error);
+  if (fallo) throw fallo.error;
+  const [lesiones, tests] = res.map(r => r.data);
 
   const stepper = fs => `<div class="stepper">${fs.map(f => `<div class="step ${esc((f.estado ?? '').replace(' ', '-'))}">
       <span class="dot">${f.estado === 'superada' ? '✓' : f.orden}</span><span class="small">Fase ${f.orden}</span></div>`).join('<i class="link"></i>')}</div>`;
