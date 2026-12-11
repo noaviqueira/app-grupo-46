@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY, TABLES } from './config.js?v=6';
+import { SUPABASE_URL, SUPABASE_KEY, TABLES } from './config.js?v=7';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (s, el = document) => el.querySelector(s);
@@ -357,10 +357,11 @@ async function renderTable(name) {
   const cfg = TABLES[name];
   const [rows, refs] = await Promise.all([load(name), getRefs(name)]);
   const isPlayers = name === 'deportista';
+  if (name === 'sesion' && vistaSesiones === 'calendario') return renderCalendario(cfg, rows, refs);
 
   main.innerHTML = `
     <div class="head"><h1>${cfg.icon} ${esc(isPlayers ? 'Jugadores' : cfg.title)}</h1>
-      <button class="btn primary" id="add">+ Añadir ${esc(isPlayers ? 'jugador' : cfg.single)}</button></div>
+      <div class="acts">${name === 'sesion' ? '<button class="btn" id="toCal">📅 Ver calendario</button>' : ''}<button class="btn primary" id="add">+ Añadir ${esc(isPlayers ? 'jugador' : cfg.single)}</button></div></div>
     <input id="search" class="search" placeholder="🔍 Buscar…">
     ${isPlayers ? `<div class="players">${rows.map(d => `<div class="player small-card" style="--c:${posColor(d.posicion)}" data-row>
         <a class="player-top" href="#ficha/${encodeURIComponent(d.dni)}">${avatar(d)}<div><b>${esc(d.nombre)} ${esc(d.apellidos)}</b>${posBadge(d.posicion)}</div></a>
@@ -376,12 +377,81 @@ async function renderTable(name) {
     ${rows.length ? '' : '<p class="muted pad">No hay registros todavía.</p>'}`;
 
   $('#add').onclick = () => openForm(name);
+  if ($('#toCal')) $('#toCal').onclick = () => { vistaSesiones = 'calendario'; route(); };
   $('#search').oninput = e => {
     const q = e.target.value.toLowerCase();
     main.querySelectorAll('[data-row]').forEach(el => (el.hidden = !el.textContent.toLowerCase().includes(q)));
   };
   main.querySelectorAll('[data-edit]').forEach(b => (b.onclick = () => openForm(name, rows[b.dataset.edit])));
   main.querySelectorAll('[data-del]').forEach(b => (b.onclick = () => removeRow(name, rows[b.dataset.del])));
+}
+
+// ---------- calendario de sesiones ----------
+let vistaSesiones = 'calendario';
+let mesCal = null; // primer día del mes que se está viendo
+const isoDia = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function renderCalendario(cfg, rows, refs) {
+  if (!mesCal) { const h = new Date(); mesCal = new Date(h.getFullYear(), h.getMonth(), 1); }
+  const hoy = isoDia(new Date());
+  const porDia = {};
+  rows.forEach((r, i) => { if (r.fecha) (porDia[r.fecha] ??= []).push(i); });
+  Object.values(porDia).forEach(l => l.sort((a, b) => String(rows[a].hora ?? '').localeCompare(String(rows[b].hora ?? ''))));
+  const sinFecha = rows.map((r, i) => i).filter(i => !rows[i].fecha);
+
+  const campo = name => cfg.fields.find(f => f.name === name);
+  const evento = i => {
+    const r = rows[i];
+    const extra = cfg.fields.filter(f => !['fecha', 'hora', 'numero_sesion', 'id_fase', 'realizada'].includes(f.name) && r[f.name] !== null && r[f.name] !== undefined && r[f.name] !== '');
+    return `<div class="ev ${r.realizada ? 'hecha' : ''}" data-row>
+      <div class="ev-top"><b>${r.hora ? fmt(campo('hora'), r.hora, refs) : 'Sin hora'}</b><span>${r.realizada ? '✅' : '⏳'}</span></div>
+      <div class="ev-title">Sesión ${esc(r.numero_sesion)} · ${fmt(campo('id_fase'), r.id_fase, refs)}</div>
+      ${extra.map(f => `<div class="ev-dato"><span>${esc(f.label)}:</span> ${fmt(f, r[f.name], refs)}</div>`).join('')}
+      <div class="ev-acts"><button class="icon" data-edit="${i}" title="Editar">✏️</button><button class="icon" data-del="${i}" title="Borrar">🗑️</button></div>
+    </div>`;
+  };
+
+  const inicio = new Date(mesCal);
+  inicio.setDate(1 - ((mesCal.getDay() + 6) % 7)); // lunes de la primera semana
+  const celdas = [];
+  for (let d = new Date(inicio); celdas.length < 42; d.setDate(d.getDate() + 1)) {
+    if (celdas.length >= 35 && d.getMonth() !== mesCal.getMonth()) break;
+    const iso = isoDia(d);
+    celdas.push(`<div class="dia ${d.getMonth() !== mesCal.getMonth() ? 'fuera' : ''} ${iso === hoy ? 'hoy' : ''}" data-dia="${iso}">
+      <div class="dia-num"><span>${d.getDate()}</span><button class="icon add-dia" data-nuevo="${iso}" title="Añadir sesión este día">＋</button></div>
+      ${(porDia[iso] ?? []).map(evento).join('')}</div>`);
+  }
+  const titulo = mesCal.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+
+  main.innerHTML = `
+    <div class="head"><h1>${cfg.icon} ${esc(cfg.title)}</h1>
+      <div class="acts"><button class="btn" id="toList">📋 Ver lista</button><button class="btn primary" id="add">+ Añadir ${esc(cfg.single)}</button></div></div>
+    <div class="cal-bar">
+      <button class="btn" id="prev" title="Mes anterior">‹</button>
+      <h2 class="cal-mes">${esc(titulo)}</h2>
+      <button class="btn" id="next" title="Mes siguiente">›</button>
+      <button class="btn" id="today">Hoy</button>
+      <input id="search" class="search" placeholder="🔍 Buscar…">
+    </div>
+    <div class="cal">
+      ${['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(d => `<div class="cal-dow">${d}</div>`).join('')}
+      ${celdas.join('')}
+    </div>
+    ${sinFecha.length ? `<h2>Sesiones sin fecha</h2><div class="sin-fecha">${sinFecha.map(evento).join('')}</div>` : ''}`;
+
+  const mover = n => { mesCal = new Date(mesCal.getFullYear(), mesCal.getMonth() + n, 1); route(); };
+  $('#prev').onclick = () => mover(-1);
+  $('#next').onclick = () => mover(1);
+  $('#today').onclick = () => { mesCal = null; route(); };
+  $('#toList').onclick = () => { vistaSesiones = 'lista'; route(); };
+  $('#add').onclick = () => openForm('sesion');
+  $('#search').oninput = e => {
+    const q = e.target.value.toLowerCase();
+    main.querySelectorAll('[data-row]').forEach(el => (el.hidden = !el.textContent.toLowerCase().includes(q)));
+  };
+  main.querySelectorAll('[data-nuevo]').forEach(b => (b.onclick = () => openForm('sesion', null, { fecha: b.dataset.nuevo })));
+  main.querySelectorAll('[data-edit]').forEach(b => (b.onclick = () => openForm('sesion', rows[b.dataset.edit])));
+  main.querySelectorAll('[data-del]').forEach(b => (b.onclick = () => removeRow('sesion', rows[b.dataset.del])));
 }
 
 function inputFor(f, v, refs, locked) {
