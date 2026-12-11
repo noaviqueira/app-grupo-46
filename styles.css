@@ -17,7 +17,7 @@ h4 { margin: 0; font-size: .9rem; }
 
 /* Barra superior y menú */
 .topbar { grid-area: top; display: flex; align-items: center; gap: 1rem; padding: 0 1.2rem; color: #fff;
-  background: #db2777; position: sticky; top: 0; z-index: 5; }
+  background: #db2777 url("voley.svg") center / auto 100% no-repeat; position: sticky; top: 0; z-index: 5; }
 .topbar .muted { color: #fce7f3; margin-left: auto; }
 .brand { font-size: 1.25rem; font-weight: 700; letter-spacing: .3px; }
 #menu { display: none; color: #fff; font-size: 1.4rem; }
