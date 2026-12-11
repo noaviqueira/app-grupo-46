@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY, TABLES } from './config.js?v=4';
+import { SUPABASE_URL, SUPABASE_KEY, TABLES } from './config.js?v=5';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (s, el = document) => el.querySelector(s);
