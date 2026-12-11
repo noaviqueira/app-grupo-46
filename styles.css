@@ -58,9 +58,8 @@ main > .head { margin-bottom: 1rem; }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.1rem; color: var(--text);
   box-shadow: var(--shadow); display: grid; gap: .1rem; transition: transform .15s; }
 .stat:hover { transform: translateY(-2px); }
-.stat .si { font-size: 1.4rem; }
+.stat .sl { font-size: 1.15rem; font-weight: 700; color: var(--text); }
 .stat b { font-size: 1.9rem; color: var(--accent); }
-.stat span:last-child { color: var(--muted); font-size: .85rem; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1.2rem; }
 .panel h2 { margin: 0 0 .7rem; font-size: 1rem; }
 .row-item { display: flex; align-items: center; gap: .8rem; padding: .55rem 0; border-top: 1px solid var(--line); color: var(--text); }

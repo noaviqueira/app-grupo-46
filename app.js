@@ -132,7 +132,7 @@ async function renderInicio() {
     ...tests.filter(t => t.decision === 'retrocede').map(t => ({ j: t.deportista, t: `El test del ${fecha(t.fecha)} indica retroceder de fase` })),
   ];
 
-  const stat = (n, l, i, h) => `<a class="stat" href="#${h}"><span class="si">${i}</span><b>${n}</b><span>${l}</span></a>`;
+  const stat = (n, l, i, h) => `<a class="stat" href="#${h}"><span class="sl">${l}</span><b>${n}</b></a>`;
   const card = ({ d, activo, fs, actual }) => {
     const sup = fs.filter(f => f.estado === 'superada').length;
     const pct = fs.length ? Math.round(sup / fs.length * 100) : 100;
