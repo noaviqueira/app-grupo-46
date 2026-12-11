@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY, TABLES } from './config.js?v=7';
+import { SUPABASE_URL, SUPABASE_KEY, TABLES } from './config.js?v=8';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (s, el = document) => el.querySelector(s);
@@ -418,10 +418,10 @@ function renderCalendario(cfg, rows, refs) {
     if (celdas.length >= 35 && d.getMonth() !== mesCal.getMonth()) break;
     const iso = isoDia(d);
     celdas.push(`<div class="dia ${d.getMonth() !== mesCal.getMonth() ? 'fuera' : ''} ${iso === hoy ? 'hoy' : ''}" data-dia="${iso}">
-      <div class="dia-num"><span>${d.getDate()}</span><button class="icon add-dia" data-nuevo="${iso}" title="Añadir sesión este día">＋</button></div>
+      <div class="dia-num"><span>${d.getDate()}</span><em class="dia-sem">${d.toLocaleDateString('es-ES', { weekday: 'long' })}</em><button class="icon add-dia" data-nuevo="${iso}" title="Añadir sesión este día">＋</button></div>
       ${(porDia[iso] ?? []).map(evento).join('')}</div>`);
   }
-  const titulo = mesCal.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+  const titulo = mesCal.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }).replace(/^./, c => c.toUpperCase());
 
   main.innerHTML = `
     <div class="head"><h1>${cfg.icon} ${esc(cfg.title)}</h1>
