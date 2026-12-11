@@ -1,4 +1,4 @@
-# app-grupo-46 · Recupera+
+# app-grupo-46 · Back2Volley
 
 App web para seguir la **recuperación de lesiones de jugadores de voleibol**, construida a partir de nuestro modelo entidad-relación.
 
