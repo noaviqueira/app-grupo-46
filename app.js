@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY, TABLES } from './config.js?v=5';
+import { SUPABASE_URL, SUPABASE_KEY, TABLES } from './config.js?v=6';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (s, el = document) => el.querySelector(s);
@@ -44,6 +44,13 @@ async function getRefs(name) {
   const tabs = [...new Set(TABLES[name].fields.filter(f => f.type === 'fk').map(f => f.ref.table))];
   const rows = await Promise.all(tabs.map(load));
   return Object.fromEntries(tabs.map((t, i) => [t, rows[i]]));
+}
+
+// Dibujo de cada ejercicio según su nombre
+function exImg(nombre) {
+  const n = String(nombre ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const f = /bosu|equilibrio/.test(n) ? 'equilibrio' : /talon/.test(n) ? 'talones' : /sentadilla/.test(n) ? 'sentadilla' : 'generico';
+  return `<img class="ex-img" src="img/ejercicios/${f}.svg" alt="">`;
 }
 
 function fmt(field, value, refs) {
@@ -233,7 +240,7 @@ async function renderFicha(dni) {
       ${sesiones.map(s => `<div class="session ${s.realizada ? 'done' : ''}">
         <div class="date"><b>${s.fecha ? new Date(s.fecha + 'T00:00').getDate() : '?'}</b><span>${fecha(s.fecha).split(' ')[1] ?? ''}</span></div>
         <div class="grow">${s.realizada ? `<span class="tag">RPE ${esc(s.rpe ?? '—')}</span><span class="tag pain" style="--p:${(s.dolor ?? 0) * 10}%">Dolor ${esc(s.dolor ?? '—')}</span>` : '<span class="muted small">Pendiente</span>'}
-          <div class="small muted">${s.contiene.map(se => `💪 ${esc(se.ejercicio?.nombre)} ${se.repeticiones ? `${se.series ?? 1}×${se.repeticiones}` : `${se.series ?? ''} series`}`).join(' · ') || 'Sin ejercicios'}</div>
+          <div class="small muted">${s.contiene.map(se => `<span class="ex-name">${exImg(se.ejercicio?.nombre)} ${esc(se.ejercicio?.nombre)}</span> ${se.repeticiones ? `${se.series ?? 1}×${se.repeticiones}` : `${se.series ?? ''} series`}`).join(' · ') || 'Sin ejercicios'}</div>
           ${s.observaciones ? `<div class="small">📝 ${esc(s.observaciones)}</div>` : ''}</div>
         <div class="acts">${s.realizada ? '' : `<button class="btn small primary" data-done="${s.numero_sesion}" data-fase="${s.id_fase}">Hecha ✓</button>`}
           <button class="icon" title="Añadir ejercicio" data-add="contiene" data-preset="${esc(JSON.stringify({ numero_sesion: s.numero_sesion }))}">➕💪</button>
@@ -363,7 +370,7 @@ async function renderTable(name) {
       </div>`).join('')}</div>` : `
     <div class="table-wrap"><table>
       <thead><tr>${cfg.fields.map(f => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr></thead>
-      <tbody>${rows.map((r, i) => `<tr data-row>${cfg.fields.map(f => `<td data-label="${esc(f.label)}">${fmt(f, r[f.name], refs)}</td>`).join('')}
+      <tbody>${rows.map((r, i) => `<tr data-row>${cfg.fields.map(f => `<td data-label="${esc(f.label)}">${(name === 'ejercicio' && f.name === 'nombre') || (name === 'contiene' && f.name === 'id_ejercicio') ? `<span class="ex-name">${exImg(name === 'ejercicio' ? r.nombre : refs.ejercicio?.find(e => String(e.id_ejercicio) === String(r.id_ejercicio))?.nombre)}${fmt(f, r[f.name], refs)}</span>` : fmt(f, r[f.name], refs)}</td>`).join('')}
         <td class="actions"><button class="icon" data-edit="${i}" title="Editar">✏️</button><button class="icon" data-del="${i}" title="Borrar">🗑️</button></td></tr>`).join('')}
       </tbody></table></div>`}
     ${rows.length ? '' : '<p class="muted pad">No hay registros todavía.</p>'}`;

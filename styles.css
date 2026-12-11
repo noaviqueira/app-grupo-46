@@ -201,3 +201,8 @@ dialog::backdrop { background: rgba(15, 23, 42, .5); backdrop-filter: blur(2px);
   td::before { content: attr(data-label); color: var(--muted); font-size: .78rem; min-width: 40%; }
   td.actions { justify-content: flex-end; } td.actions::before { content: none; }
 }
+
+/* Dibujos de los ejercicios */
+.ex-name { display: inline-flex; align-items: center; gap: .5rem; vertical-align: middle; }
+.ex-img { width: 40px; height: 40px; border-radius: 10px; flex-shrink: 0; }
+.session .ex-img { width: 28px; height: 28px; border-radius: 7px; }
